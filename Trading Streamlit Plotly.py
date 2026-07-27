@@ -1,4 +1,3 @@
-
 import streamlit as st
 import yfinance as yf
 import pandas as pd
@@ -10,32 +9,37 @@ st.set_page_config(page_title="Crypto & Stock Trading Dashboard", page_icon="�
 
 st.title("📈 Dashboard Automatizado de Trading y Análisis de Acciones")
 st.markdown("Monitorea el mercado financiero, analiza tendencias históricas y calcula indicadores técnicos en tiempo real.")
-st.divider()
+st.divider() 
 
 # =====================================================================
-# BANNER DE ACCIONES EN TIEMPO REAL (KPIs)
+# BANNER DE ACCIONES EN TIEMPO REAL (KPIs CORREGIDO)
 # =====================================================================
-# Definimos algunas empresas populares para el ticker rápido
 tickers_rapidos = ["AAPL", "TSLA", "MSFT", "NVDA", "AMZN"]
 columnas_kpi = st.columns(len(tickers_rapidos))
 
 for col, ticker in zip(columnas_kpi, tickers_rapidos):
     try:
-        # Extraer el precio de cierre de los últimos 2 días para calcular el cambio diario
-        info_ticker = yf.Ticker(ticker)
-        hist_corto = info_ticker.history(period="2d")
-        precio_actual = hist_corto['Close'].iloc[-1]
-        precio_anterior = hist_corto['Close'].iloc[0]
+        # Descargamos los últimos 5 días para asegurar datos de cierre válidos
+        df_kpi = yf.download(ticker, period="5d", progress=False)
+        
+        # Extracción segura de flotantes puros para APIs modernas
+        precio_actual = float(df_kpi['Close'].iloc[-1])
+        precio_anterior = float(df_kpi['Close'].iloc[-2])
+        
         cambio = precio_actual - precio_anterior
         porcentaje = (cambio / precio_anterior) * 100
         
         with col:
-            st.metric(label=ticker, value=f"${precio_actual:.2f}", delta=f"{cambio:.2f} ({porcentaje:.2f}%)")
-    except Exception:
+            st.metric(
+                label=ticker, 
+                value=f"${precio_actual:.2f}", 
+                delta=f"{cambio:.2f} ({porcentaje:.2f}%)"
+            )
+    except Exception as e:
         with col:
-            st.metric(label=ticker, value="N/A", delta="Error")
+            st.metric(label=ticker, value="N/A", delta="Mantenimiento")
 
-st.hr()
+st.divider() 
 
 # =====================================================================
 # PANEL DE CONFIGURACIÓN LATERAL (Sidebar)
@@ -50,7 +54,7 @@ dias_atras = st.sidebar.slider("Días de historial a analizar:", min_value=10, m
 fecha_fin = datetime.today()
 fecha_inicio = fecha_fin - timedelta(days=dias_atras)
 
-# Indicadores Técnicos Avanzados (Data Cleaning y Feature Engineering)
+# Indicadores Técnicos Avanzados
 st.sidebar.subheader("📊 Indicadores Técnicos")
 calcular_media_movil_corta = st.sidebar.checkbox("Media Móvil Simple Corta (SMA 10 días)", value=True)
 calcular_media_movil_larga = st.sidebar.checkbox("Media Móvil Simple Larga (SMA 30 días)", value=True)
@@ -58,10 +62,10 @@ calcular_media_movil_larga = st.sidebar.checkbox("Media Móvil Simple Larga (SMA
 # =====================================================================
 # EXTRACCIÓN Y LIMPIEZA DE DATOS FINANCIEROS (Pipeline)
 # =====================================================================
-@st.cache_data(ttl=60) # Guarda los datos en caché por 1 minuto para no saturar la API
+@st.cache_data(ttl=60)
 def descargar_datos_financieros(ticker, inicio, fin):
     try:
-        datos = yf.download(ticker, start=inicio, end=fin)
+        datos = yf.download(ticker, start=inicio, end=fin, progress=False)
         return datos
     except Exception as e:
         return pd.DataFrame()
@@ -70,11 +74,10 @@ def descargar_datos_financieros(ticker, inicio, fin):
 df_mercado = descargar_datos_financieros(simbolo, fecha_inicio, fecha_fin)
 
 if not df_mercado.empty:
-    # --- LIMPIEZA Y CÁLCULO DE MÉTRICAS ---
     # Eliminar posibles valores nulos que deja el mercado en días feriados
     df_mercado = df_mercado.dropna()
     
-    # Feature Engineering: Calcular las Medias Móviles (SMA) para predecir tendencias de compra/venta
+    # Feature Engineering: Calcular las Medias Móviles (SMA)
     if calcular_media_movil_corta:
         df_mercado['SMA_10'] = df_mercado['Close'].rolling(window=10).mean()
     if calcular_media_movil_larga:
@@ -83,7 +86,7 @@ if not df_mercado.empty:
     # =====================================================================
     # INTERFAZ GRÁFICA PRINCIPAL
     # =====================================================================
-    col_izq, col_der = st.columns([2, 1])
+    col_izq, col_der = st.columns([3, 1]) # 3 partes para el gráfico, 1 para las métricas
 
     with col_izq:
         st.subheader(f"📊 Gráfico de Velas Japonesas e Indicadores para {simbolo}")
@@ -91,23 +94,23 @@ if not df_mercado.empty:
         # Crear el gráfico interactivo de Trading con Plotly
         fig = go.Figure()
         
-        # Añadir las velas (Apertura, Máximo, Mínimo, Cierre)
+        # Añadir las velas
         fig.add_trace(go.Candlestick(
             x=df_mercado.index,
-            open=df_mercado['Open'],
-            high=df_mercado['High'],
-            low=df_mercado['Low'],
-            close=df_mercado['Close'],
+            open=df_mercado['Open'].squeeze(),
+            high=df_mercado['High'].squeeze(),
+            low=df_mercado['Low'].squeeze(),
+            close=df_mercado['Close'].squeeze(),
             name="Precio de la Acción"
         ))
         
         # Añadir las líneas de tendencia si el usuario las seleccionó
         if calcular_media_movil_corta and 'SMA_10' in df_mercado.columns:
-            fig.add_trace(go.Scatter(x=df_mercado.index, y=df_mercado['SMA_10'], name='SMA 10 días', line=dict(color='orange', width=1.5)))
+            fig.add_trace(go.Scatter(x=df_mercado.index, y=df_mercado['SMA_10'].squeeze(), name='SMA 10 días', line=dict(color='orange', width=1.5)))
         if calcular_media_movil_larga and 'SMA_30' in df_mercado.columns:
-            fig.add_trace(go.Scatter(x=df_mercado.index, y=df_mercado['SMA_30'], name='SMA 30 días', line=dict(color='blue', width=1.5)))
+            fig.add_trace(go.Scatter(x=df_mercado.index, y=df_mercado['SMA_30'].squeeze(), name='SMA 30 días', line=dict(color='blue', width=1.5)))
 
-        # Estilizar el gráfico para que parezca una plataforma profesional (estilo TradingView)
+        # Estilizar el gráfico en modo oscuro profesional
         fig.update_layout(
             template="plotly_dark",
             xaxis_rangeslider_visible=False,
@@ -117,35 +120,36 @@ if not df_mercado.empty:
         st.plotly_chart(fig, use_container_width=True)
 
     with col_der:
-        st.subheader("📝 Datos del Último Cierre")
+        st.subheader("📝 Último Cierre")
         
-        # Extraer los datos más recientes del mercado
+        # Extraer los datos más recientes del mercado de forma segura
         ultima_fila = df_mercado.iloc[-1]
         fecha_ultima = df_mercado.index[-1].strftime('%Y-%m-%d')
         
-        st.markdown(f"**Fecha de Análisis:** {fecha_ultima}")
-        st.metric(label="Precio de Cierre Actual", value=f"${ultima_fila['Close']:.2f}")
-        st.metric(label="Volumen de Acciones Transaccionadas", value=f"{int(ultima_fila['Volume']):,}")
+        st.markdown(f"**Fecha:** {fecha_ultima}")
+        st.metric(label="Cierre Actual", value=f"${float(ultima_fila['Close'].iloc[0] if isinstance(ultima_fila['Close'], pd.Series) else ultima_fila['Close']):.2f}")
+        st.metric(label="Volumen Tranzado", value=f"{int(ultima_fila['Volume'].iloc[0] if isinstance(ultima_fila['Volume'], pd.Series) else ultima_fila['Volume']):,}")
         
         # Sistema automático de recomendación (Bot de Análisis)
-        st.markdown("### 🤖 Señal de Trading Automatizada")
+        st.markdown("### 🤖 Señal de Trading")
         if calcular_media_movil_corta and calcular_media_movil_larga:
-            # Estrategia básica de cruce de medias móviles
-            if ultima_fila['SMA_10'] > ultima_fila['SMA_30']:
-                st.success("🟢 SEÑAL DE COMPRA (Tendencia Alcista)")
-                st.caption("La tendencia a corto plazo cruzó por encima de la de largo plazo. Sugiere momentum positivo.")
+            val_sma10 = float(ultima_fila['SMA_10'].iloc[0] if isinstance(ultima_fila['SMA_10'], pd.Series) else ultima_fila['SMA_10'])
+            val_sma30 = float(ultima_fila['SMA_30'].iloc[0] if isinstance(ultima_fila['SMA_30'], pd.Series) else ultima_fila['SMA_30'])
+            
+            if val_sma10 > val_sma30:
+                st.success("🟢 SEÑAL DE COMPRA")
+                st.caption("Tendencia Alcista detectada.")
             else:
-                st.error("🔴 SEÑAL DE VENTA / ALERTA (Tendencia Bajista)")
-                st.caption("La tendencia a corto plazo está por debajo de la de largo plazo. Sugiere debilidad en el precio.")
+                st.error("🔴 SEÑAL DE VENTA")
+                st.caption("Tendencia Bajista detectada.")
         else:
-            st.info("Activa ambos indicadores técnicos en el menú de la izquierda para generar una señal automatizada.")
+            st.info("Activa ambos indicadores.")
 
     # =====================================================================
-    # EXPORTACIÓN AUTOMÁTICA DE DATOS LIMPIOS A EXCEL
+    # EXPORTACIÓN AUTOMÁTICA DE DATOS
     # =====================================================================
-    st.hr()
+    st.divider()
     st.subheader("📥 Exportar Historial de Análisis")
-    st.markdown("Puedes descargar los datos financieros limpios y con los indicadores técnicos calculados para auditoría externa.")
     
     # Botón de descarga directa
     csv = df_mercado.to_csv().encode('utf-8')
@@ -157,7 +161,8 @@ if not df_mercado.empty:
     )
 
 else:
-    st.error(f"❌ No se pudieron encontrar datos para el símbolo '{simbolo}'. Verifica que el ticker sea correcto (ejemplo: AAPL para Apple, BTC-USD para Bitcoin).")
+    st.error(f"❌ No se pudieron encontrar datos para el símbolo '{simbolo}'.")
+
 
 
 
