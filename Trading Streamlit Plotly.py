@@ -10,7 +10,7 @@ st.set_page_config(page_title="Crypto & Stock Trading Dashboard", page_icon="�
 
 st.title("📈 Dashboard Automatizado de Trading y Análisis de Acciones")
 st.markdown("Monitorea el mercado financiero, analiza tendencias históricas y calcula indicadores técnicos en tiempo real.")
-st.hr()
+st.divider()
 
 # =====================================================================
 # BANNER DE ACCIONES EN TIEMPO REAL (KPIs)
