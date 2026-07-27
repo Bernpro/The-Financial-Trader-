@@ -12,20 +12,16 @@ st.markdown("Monitorea el mercado financiero, analiza tendencias históricas y c
 st.divider() 
 
 # =====================================================================
-# BANNER DE ACCIONES EN TIEMPO REAL (KPIs - TOTALMENTE REPARADO)
+# BANNER DE ACCIONES EN TIEMPO REAL (KPIs - TOTALMENTE ARREGLADO)
 # =====================================================================
 tickers_rapidos = ["AAPL", "TSLA", "MSFT", "NVDA", "AMZN"]
 columnas_kpi = st.columns(len(tickers_rapidos))
 
 for col, ticker in zip(columnas_kpi, tickers_rapidos):
     try:
-        # Descargamos los datos y desactivamos explícitamente el MultiIndex complejo
-        df_kpi = yf.download(ticker, period="5d", progress=False, group_by="ticker")
+        # Forzamos una tabla plana con multi_level_index=False
+        df_kpi = yf.download(ticker, period="5d", progress=False, multi_level_index=False)
         
-        # Si la tabla tiene Multi-Index por el cambio de la API, la aplanamos
-        if isinstance(df_kpi.columns, pd.MultiIndex):
-            df_kpi.columns = df_kpi.columns.get_level_values(0)
-            
         precio_actual = float(df_kpi['Close'].iloc[-1])
         precio_anterior = float(df_kpi['Close'].iloc[-2])
         
@@ -40,7 +36,7 @@ for col, ticker in zip(columnas_kpi, tickers_rapidos):
             )
     except Exception as e:
         with col:
-            st.metric(label=ticker, value="N/A", delta="Reintentando...")
+            st.metric(label=ticker, value="N/A", delta="Actualizando...")
 
 st.divider() 
 
@@ -60,15 +56,13 @@ calcular_media_movil_corta = st.sidebar.checkbox("Media Móvil Simple Corta (SMA
 calcular_media_movil_larga = st.sidebar.checkbox("Media Móvil Simple Larga (SMA 30 días)", value=True)
 
 # =====================================================================
-# EXTRACCIÓN Y LIMPIEZA DE DATOS FINANCIEROS (Pipeline Principal)
+# EXTRACCIÓN Y LIMPIEZA DE DATOS FINANCIEROS (Tabla Plana)
 # =====================================================================
 @st.cache_data(ttl=60)
 def descargar_datos_financieros(ticker, inicio, fin):
     try:
-        datos = yf.download(ticker, start=inicio, end=fin, progress=False, group_by="ticker")
-        # Corrección de MultiIndex para el buscador principal de acciones
-        if isinstance(datos.columns, pd.MultiIndex):
-            datos.columns = datos.columns.get_level_values(0)
+        # Desactivamos el multi_level_index para que devuelva columnas normales
+        datos = yf.download(ticker, start=inicio, end=fin, progress=False, multi_level_index=False)
         return datos
     except Exception as e:
         return pd.DataFrame()
@@ -78,21 +72,23 @@ df_mercado = descargar_datos_financieros(simbolo, fecha_inicio, fecha_fin)
 if not df_mercado.empty:
     df_mercado = df_mercado.dropna()
     
+    # Al ser columnas planas, estas líneas ya no generarán un KeyError
     if calcular_media_movil_corta:
         df_mercado['SMA_10'] = df_mercado['Close'].rolling(window=10).mean()
     if calcular_media_movil_larga:
         df_mercado['SMA_30'] = df_mercado['Close'].rolling(window=30).mean()
 
     # =====================================================================
-    # INTERFAZ GRÁFICA PRINCIPAL
+    # INTERFAZ GRÁFICA PRINCIPAL (Dashboard Layout)
     # =====================================================================
-    col_izq, col_der = st.columns([3, 1]) 
+    col_izq, col_der = st.columns([3, 1]) # La gráfica usa 3 partes de espacio, las métricas usan 1
 
     with col_izq:
-        st.subheader(f"📊 Gráfico de Velas Japonesas e Indicadores para {simbolo}")
+        st.subheader(f"📊 Gráfico de Velas Japonesas para {simbolo}")
         
         fig = go.Figure()
         
+        # Velas Japonesas Estándar
         fig.add_trace(go.Candlestick(
             x=df_mercado.index,
             open=df_mercado['Open'],
@@ -102,6 +98,7 @@ if not df_mercado.empty:
             name="Precio de la Acción"
         ))
         
+        # Añadir líneas de tendencia
         if calcular_media_movil_corta and 'SMA_10' in df_mercado.columns:
             fig.add_trace(go.Scatter(x=df_mercado.index, y=df_mercado['SMA_10'], name='SMA 10 días', line=dict(color='orange', width=1.5)))
         if calcular_media_movil_larga and 'SMA_30' in df_mercado.columns:
@@ -123,8 +120,9 @@ if not df_mercado.empty:
         
         st.markdown(f"**Fecha:** {fecha_ultima}")
         st.metric(label="Cierre Actual", value=f"${float(ultima_fila['Close']):.2f}")
-        st.metric(label="Volumen Transaccionado", value=f"{int(ultima_fila['Volume']):,}")
+        st.metric(label="Volumen Operado", value=f"{int(ultima_fila['Volume']):,}")
         
+        # Generador de Señales Automáticas (Estrategia Crossover)
         st.markdown("### 🤖 Señal de Trading")
         if calcular_media_movil_corta and calcular_media_movil_larga:
             val_sma10 = float(ultima_fila['SMA_10'])
@@ -132,12 +130,12 @@ if not df_mercado.empty:
             
             if val_sma10 > val_sma30:
                 st.success("🟢 SEÑAL DE COMPRA")
-                st.caption("Tendencia Alcista detectada.")
+                st.caption("Tendencia Alcista (SMA 10 por encima de SMA 30).")
             else:
                 st.error("🔴 SEÑAL DE VENTA")
-                st.caption("Tendencia Bajista detectada.")
+                st.caption("Tendencia Bajista (SMA 10 por debajo de SMA 30).")
         else:
-            st.info("Activa ambos indicadores.")
+            st.info("Activa ambos indicadores en la barra lateral.")
 
     # =====================================================================
     # EXPORTACIÓN AUTOMÁTICA DE DATOS
@@ -155,6 +153,7 @@ if not df_mercado.empty:
 
 else:
     st.error(f"❌ No se pudieron encontrar datos para el símbolo '{simbolo}'.")
+
 
 
 
