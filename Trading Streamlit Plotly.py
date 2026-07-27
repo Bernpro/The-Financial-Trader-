@@ -12,18 +12,20 @@ st.markdown("Monitorea el mercado financiero, analiza tendencias históricas y c
 st.divider() 
 
 # =====================================================================
-# BANNER DE ACCIONES EN TIEMPO REAL (KPIs - TOTALMENTE ARREGLADO)
+# BANNER DE ACCIONES EN TIEMPO REAL (MÉTODO ULTRA ESTABLE CON yf.Ticker)
 # =====================================================================
 tickers_rapidos = ["AAPL", "TSLA", "MSFT", "NVDA", "AMZN"]
 columnas_kpi = st.columns(len(tickers_rapidos))
 
 for col, ticker in zip(columnas_kpi, tickers_rapidos):
     try:
-        # Forzamos una tabla plana con multi_level_index=False
-        df_kpi = yf.download(ticker, period="5d", progress=False, multi_level_index=False)
+        # Usamos Ticker individual que es inmune a problemas de MultiIndex de tablas masivas
+        objeto_ticker = yf.Ticker(ticker)
+        df_kpi = objeto_ticker.history(period="5d")
         
-        precio_actual = float(df_kpi['Close'].iloc[-1])
-        precio_anterior = float(df_kpi['Close'].iloc[-2])
+        # Extraemos los valores flotantes puros de las dos últimas filas de cierre
+        precio_actual = float(df_kpi['Close'].values[-1])
+        precio_anterior = float(df_kpi['Close'].values[-2])
         
         cambio = precio_actual - precio_anterior
         porcentaje = (cambio / precio_anterior) * 100
@@ -36,7 +38,7 @@ for col, ticker in zip(columnas_kpi, tickers_rapidos):
             )
     except Exception as e:
         with col:
-            st.metric(label=ticker, value="N/A", delta="Actualizando...")
+            st.metric(label=ticker, value="N/A", delta="Cargando...")
 
 st.divider() 
 
@@ -56,13 +58,13 @@ calcular_media_movil_corta = st.sidebar.checkbox("Media Móvil Simple Corta (SMA
 calcular_media_movil_larga = st.sidebar.checkbox("Media Móvil Simple Larga (SMA 30 días)", value=True)
 
 # =====================================================================
-# EXTRACCIÓN Y LIMPIEZA DE DATOS FINANCIEROS (Tabla Plana)
+# EXTRACCIÓN Y LIMPIEZA DE DATOS FINANCIEROS (Buscador Principal)
 # =====================================================================
 @st.cache_data(ttl=60)
 def descargar_datos_financieros(ticker, inicio, fin):
     try:
-        # Desactivamos el multi_level_index para que devuelva columnas normales
-        datos = yf.download(ticker, start=inicio, end=fin, progress=False, multi_level_index=False)
+        # Para un solo Ticker, yfinance devuelve columnas limpias por defecto
+        datos = yf.download(ticker, start=inicio, end=fin, progress=False)
         return datos
     except Exception as e:
         return pd.DataFrame()
@@ -72,23 +74,23 @@ df_mercado = descargar_datos_financieros(simbolo, fecha_inicio, fecha_fin)
 if not df_mercado.empty:
     df_mercado = df_mercado.dropna()
     
-    # Al ser columnas planas, estas líneas ya no generarán un KeyError
+    # Cálculos matemáticos limpios de las medias móviles
     if calcular_media_movil_corta:
         df_mercado['SMA_10'] = df_mercado['Close'].rolling(window=10).mean()
     if calcular_media_movil_larga:
         df_mercado['SMA_30'] = df_mercado['Close'].rolling(window=30).mean()
 
     # =====================================================================
-    # INTERFAZ GRÁFICA PRINCIPAL (Dashboard Layout)
+    # INTERFAZ GRÁFICA PRINCIPAL
     # =====================================================================
-    col_izq, col_der = st.columns([3, 1]) # La gráfica usa 3 partes de espacio, las métricas usan 1
+    col_izq, col_der = st.columns([3, 1]) # Proporción visual óptima para pantallas grandes
 
     with col_izq:
         st.subheader(f"📊 Gráfico de Velas Japonesas para {simbolo}")
         
         fig = go.Figure()
         
-        # Velas Japonesas Estándar
+        # Inyectar datos planos al objeto de velas de Plotly
         fig.add_trace(go.Candlestick(
             x=df_mercado.index,
             open=df_mercado['Open'],
@@ -98,7 +100,6 @@ if not df_mercado.empty:
             name="Precio de la Acción"
         ))
         
-        # Añadir líneas de tendencia
         if calcular_media_movil_corta and 'SMA_10' in df_mercado.columns:
             fig.add_trace(go.Scatter(x=df_mercado.index, y=df_mercado['SMA_10'], name='SMA 10 días', line=dict(color='orange', width=1.5)))
         if calcular_media_movil_larga and 'SMA_30' in df_mercado.columns:
@@ -122,7 +123,6 @@ if not df_mercado.empty:
         st.metric(label="Cierre Actual", value=f"${float(ultima_fila['Close']):.2f}")
         st.metric(label="Volumen Operado", value=f"{int(ultima_fila['Volume']):,}")
         
-        # Generador de Señales Automáticas (Estrategia Crossover)
         st.markdown("### 🤖 Señal de Trading")
         if calcular_media_movil_corta and calcular_media_movil_larga:
             val_sma10 = float(ultima_fila['SMA_10'])
@@ -153,6 +153,7 @@ if not df_mercado.empty:
 
 else:
     st.error(f"❌ No se pudieron encontrar datos para el símbolo '{simbolo}'.")
+
 
 
 
